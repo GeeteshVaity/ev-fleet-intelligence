@@ -3,7 +3,7 @@
 Peer-to-peer EV charging: vehicle owners find nearby chargers and book slots;
 household and commercial providers publish chargers and approve requests.
 
-A Flutter mobile client (`frontend/`) talks to a Spring Boot API (`backend/`) backed by
+A Flutter mobile client (`mobile/`) talks to a Spring Boot API (`backend/`) backed by
 PostgreSQL on Amazon RDS, with Amazon Cognito for authentication and email verification.
 
 ---

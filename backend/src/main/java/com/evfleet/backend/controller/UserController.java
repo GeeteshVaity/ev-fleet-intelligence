@@ -72,6 +72,7 @@ public class UserController {
         this.service = service;
     }
 
+    //Create or update user profile based on the provided ProfileRequest. If the user already exists, it will update their information; otherwise, it will create a new user profile.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public AppUser create(
@@ -84,11 +85,13 @@ public class UserController {
         );
     }
 
+    // Retrieve the current user's profile information based on their authentication details.
     @GetMapping
     public AppUser get(Authentication auth) {
         return service.current(CurrentUser.subject(auth));
     }
 
+    // Update the current user's profile information based on the provided ProfileRequest. This endpoint allows users to modify their existing profile details.
     @PutMapping
     public AppUser update(
             Authentication auth,
@@ -100,6 +103,7 @@ public class UserController {
         );
     }
 
+    // Update the onboarding status and step for the current user based on the provided OnboardingRequest. This endpoint allows users to set their onboarding progress and completion status.
     @PutMapping("/onboarding")
     public AppUser onboarding(
             Authentication auth,

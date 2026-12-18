@@ -23,6 +23,7 @@ public class VehicleController {
         this.service = service;
     }
 
+    //Create a new vehicle for the authenticated user.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Vehicle create(
@@ -32,11 +33,13 @@ public class VehicleController {
         return service.create(CurrentUser.subject(auth), body);
     }
 
+    //List all vehicles for the authenticated user.
     @GetMapping
     public List<Vehicle> list(Authentication auth) {
         return service.list(CurrentUser.subject(auth));
     }
 
+    //Get a specific vehicle by id for the authenticated user.
     @GetMapping("/{id}")
     public Vehicle get(
             Authentication auth,
@@ -45,6 +48,7 @@ public class VehicleController {
         return service.get(CurrentUser.subject(auth), id);
     }
 
+    //Update an existing vehicle by id for the authenticated user.
     @PutMapping("/{id}")
     public Vehicle update(
             Authentication auth,
@@ -58,6 +62,7 @@ public class VehicleController {
         );
     }
 
+    //Delete a vehicle by id for the authenticated user.
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(

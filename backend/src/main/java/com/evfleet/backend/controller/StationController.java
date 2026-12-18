@@ -34,6 +34,8 @@ public class StationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+
+    // Creating new station.
     public ChargingStation create(
             Authentication auth,
             @Valid @RequestBody ChargingStation body
@@ -41,11 +43,13 @@ public class StationController {
         return service.create(CurrentUser.subject(auth), body);
     }
 
+    //List all the available stations.
     @GetMapping
     public List<ChargingStation> list() {
         return service.list();
     }
 
+    //List nearby stations based on the provided latitude, longitude, and radius in kilometers.
     @GetMapping("/nearby")
     public List<ChargingStation> nearby(
             @RequestParam double latitude,
@@ -55,16 +59,19 @@ public class StationController {
         return service.nearby(latitude, longitude, radiusKm);
     }
 
+    //List stations owned by the authenticated user.
     @GetMapping("/mine")
     public List<ChargingStation> mine(Authentication auth) {
         return service.mine(CurrentUser.subject(auth));
     }
 
+    //get station by id.
     @GetMapping("/{id}")
     public ChargingStation get(@PathVariable Long id) {
         return service.get(id);
     }
 
+    //Update station details by id.
     @PutMapping("/{id}")
     public ChargingStation update(
             Authentication auth,
@@ -74,6 +81,7 @@ public class StationController {
         return service.update(CurrentUser.subject(auth), id, body);
     }
 
+    //Set the status (active/inactive) of a station by id.
     @PutMapping("/{id}/status")
     public ChargingStation setStatus(
             Authentication auth,
@@ -87,12 +95,14 @@ public class StationController {
         );
     }
 
+    //Delete a station by id (soft delete).
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(Authentication auth, @PathVariable Long id) {
         service.deactivate(CurrentUser.subject(auth), id);
     }
 
+    //Get the availability of a station by id.
     @GetMapping("/{id}/availability")
     public List<ChargerAvailability> availability(
             @PathVariable Long id
@@ -100,6 +110,7 @@ public class StationController {
         return service.availability(id);
     }
 
+    //Add new availability window for a station by id.
     @PostMapping("/{id}/availability")
     @ResponseStatus(HttpStatus.CREATED)
     public ChargerAvailability addAvailability(
@@ -114,6 +125,7 @@ public class StationController {
         );
     }
 
+    //Update an existing availability window for a station by id and windowId.
     @PutMapping("/{id}/availability/{windowId}")
     public ChargerAvailability updateAvailability(
             Authentication auth,
@@ -129,6 +141,7 @@ public class StationController {
         );
     }
 
+    //Delete an availability window for a station by id and windowId.
     @DeleteMapping("/{id}/availability/{windowId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteAvailability(
@@ -143,6 +156,7 @@ public class StationController {
         );
     }
 
+    //Get all bookings for a station by id.
     @GetMapping("/{id}/bookings")
     public List<Booking> bookings(
             Authentication auth,
@@ -154,6 +168,7 @@ public class StationController {
         );
     }
 
+    //Record class to represent the request body for setting the status of a station.
     public record StatusRequest(
             @NotNull Boolean active
     ) {}
