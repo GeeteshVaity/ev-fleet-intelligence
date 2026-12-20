@@ -84,6 +84,13 @@ class AuthRepository {
       return null;
     }
 
+    final token = await _cognito.getAccessToken();
+    if (token == null || token.isEmpty) {
+      await _secureStorage.deleteAccessToken();
+    } else {
+      await _secureStorage.saveAccessToken(token);
+    }
+
     final user = await _cognito.getCurrentUser();
     final attributes = await _cognito.getCurrentUserAttributes();
     return AuthUserModel(

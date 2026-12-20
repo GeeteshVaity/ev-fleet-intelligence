@@ -20,12 +20,10 @@ final providerProfileProvider =
 
 class ProviderProfileController
     extends AsyncNotifier<ProviderProfileModel?> {
-  late final ProfileRepository _repository;
-
   @override
   Future<ProviderProfileModel?> build() async {
-    _repository = ref.watch(profileRepositoryProvider);
-    return _repository.getMyProfile();
+    final repository = ref.watch(profileRepositoryProvider);
+    return repository.getMyProfile();
   }
 
   Future<ProviderProfileModel> saveProfile(
@@ -35,9 +33,10 @@ class ProviderProfileController
     state = const AsyncLoading();
 
     try {
+      final repository = ref.read(profileRepositoryProvider);
       final result = isNew
-          ? await _repository.createProfile(profile)
-          : await _repository.updateProfile(profile);
+          ? await repository.createProfile(profile)
+          : await repository.updateProfile(profile);
 
       state = AsyncData(result);
       return result;
@@ -51,7 +50,8 @@ class ProviderProfileController
     state = const AsyncLoading();
 
     try {
-      state = AsyncData(await _repository.getMyProfile());
+      final repository = ref.read(profileRepositoryProvider);
+      state = AsyncData(await repository.getMyProfile());
     } catch (error, stackTrace) {
       state = AsyncError(error, stackTrace);
       rethrow;

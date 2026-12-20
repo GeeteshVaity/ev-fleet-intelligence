@@ -1,30 +1,29 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:vehicle_user/main.dart';
+import 'package:vehicle_user/core/utils/distance.dart';
+import 'package:vehicle_user/features/vehicles/data/models/vehicle_model.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('distanceKm returns zero for the same point', () {
+    final value = distanceKm(
+      fromLat: 18.5204,
+      fromLng: 73.8567,
+      toLat: 18.5204,
+      toLng: 73.8567,
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(value, closeTo(0, 0.001));
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  test('VehicleModel parses the API response', () {
+    final vehicle = VehicleModel.fromJson({
+      'id': 4,
+      'vehicleType': 'CAR',
+      'brand': 'Tata',
+      'model': 'Nexon EV',
+      'connectorType': 'CCS2',
+    });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(vehicle.title, 'Tata Nexon EV');
   });
 }

@@ -153,9 +153,8 @@ class _ProviderEntryScreenState
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
-    final profileState = ref.watch(providerProfileProvider);
 
-    if (auth.isLoading || profileState.isLoading) {
+    if (auth.isLoading) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
       );
@@ -173,21 +172,42 @@ class _ProviderEntryScreenState
       );
     }
 
+    final profileState = ref.watch(providerProfileProvider);
+
+    if (profileState.isLoading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     if (profileState.hasError) {
       return Scaffold(
         appBar: AppBar(title: const Text('Provider Setup')),
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Unable to load your provider profile.'),
-              const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: () =>
-                    ref.invalidate(providerProfileProvider),
-                child: const Text('Retry'),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Unable to load your provider profile.'),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Error details',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(profileState.error.toString()),
+                  const SizedBox(height: 20),
+                  ElevatedButton(
+                    onPressed: () => ref.invalidate(providerProfileProvider),
+                    child: const Text('Retry'),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       );

@@ -21,11 +21,9 @@ final onboardingControllerProvider =
 );
 
 class OnboardingController extends AsyncNotifier<void> {
-  late final OnboardingRepository _repository;
-
   @override
   Future<void> build() async {
-    _repository = ref.watch(onboardingRepositoryProvider);
+    ref.watch(onboardingRepositoryProvider);
   }
 
   Future<void> saveProgress({
@@ -35,7 +33,7 @@ class OnboardingController extends AsyncNotifier<void> {
     state = const AsyncLoading();
 
     try {
-      await _repository.updateOnboarding(
+      await ref.read(onboardingRepositoryProvider).updateOnboarding(
         OnboardingModel(
           role: 'CHARGER_PROVIDER',
           onboardingCompleted: completed,
