@@ -65,13 +65,22 @@ class AvailabilityWindow {
   final DateTime endTime;
   final String status;
 
+  bool containsBooking(DateTime start, DateTime end) {
+    return status.toUpperCase() == 'AVAILABLE' &&
+        !start.isBefore(startTime) &&
+        !end.isAfter(endTime) &&
+        end.isAfter(start);
+  }
+
   factory AvailabilityWindow.fromJson(Map<String, dynamic> json) {
     return AvailabilityWindow(
       id: json['id']?.toString() ?? '',
       stationId: json['stationId']?.toString() ?? '',
-      startTime: DateTime.tryParse(json['startTime']?.toString() ?? '')?.toLocal() ??
+      startTime:
+          DateTime.tryParse(json['startTime']?.toString() ?? '')?.toLocal() ??
           DateTime.now(),
-      endTime: DateTime.tryParse(json['endTime']?.toString() ?? '')?.toLocal() ??
+      endTime:
+          DateTime.tryParse(json['endTime']?.toString() ?? '')?.toLocal() ??
           DateTime.now(),
       status: json['status']?.toString() ?? 'AVAILABLE',
     );

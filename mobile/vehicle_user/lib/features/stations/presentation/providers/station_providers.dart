@@ -10,52 +10,58 @@ final stationApiProvider = Provider<StationApi>((ref) {
 });
 
 class UserLocation {
-  const UserLocation({
-    required this.latitude,
-    required this.longitude,
-    this.isFallback = false,
-  });
+  const UserLocation({required this.latitude, required this.longitude});
 
   final double latitude;
   final double longitude;
-  final bool isFallback;
 }
 
-final userLocationProvider = FutureProvider<UserLocation>((ref) async {
-  try {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+class UserLocationController extends AsyncNotifier<UserLocation?> {
+  @override
+  Future<UserLocation?> build() async => null;
 
-    if (serviceEnabled) {
-      var permission = await Geolocator.checkPermission();
-
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-
-      if (permission == LocationPermission.whileInUse ||
-          permission == LocationPermission.always) {
-        final position = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-          ),
-        );
-
-        return UserLocation(
-          latitude: position.latitude,
-          longitude: position.longitude,
-        );
-      }
-    }
-  } catch (_) {
-    // Fall back to the default location below.
+  Future<void> fetchCurrentLocation() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(_determineCurrentLocation);
   }
 
-  return const UserLocation(
-    latitude: 18.5204,
-    longitude: 73.8567,
-    isFallback: true,
-  );
-});
+  Future<UserLocation> _determineCurrentLocation() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw Exception('Turn on location services and try again.');
+    }
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+
+    if (permission == LocationPermission.denied) {
+      throw Exception('Location permission was denied.');
+    }
+    if (permission == LocationPermission.deniedForever) {
+      throw Exception(
+        'Location permission is disabled. Enable it in app settings.',
+      );
+    }
+
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 15),
+      ),
+    );
+
+    return UserLocation(
+      latitude: position.latitude,
+      longitude: position.longitude,
+    );
+  }
+}
+
+final userLocationProvider =
+    AsyncNotifierProvider<UserLocationController, UserLocation?>(
+      UserLocationController.new,
+    );
 
 class ExploreRadius extends Notifier<double> {
   @override
@@ -71,22 +77,28 @@ final exploreRadiusProvider = NotifierProvider<ExploreRadius, double>(
 );
 
 final nearbyStationsProvider = FutureProvider<List<Station>>((ref) async {
-  final location = await ref.watch(userLocationProvider.future);
+  final location = ref.watch(userLocationProvider).asData?.value;
+  if (location == null) return [];
+
   final radius = ref.watch(exploreRadiusProvider);
 
-  return ref.watch(stationApiProvider).getNearbyStations(
+  return ref
+      .watch(stationApiProvider)
+      .getNearbyStations(
         latitude: location.latitude,
         longitude: location.longitude,
         radiusKm: radius,
       );
 });
 
-final stationDetailsProvider =
-    FutureProvider.family<Station, String>((ref, stationId) {
+final stationDetailsProvider = FutureProvider.family<Station, String>((
+  ref,
+  stationId,
+) {
   return ref.watch(stationApiProvider).getStation(stationId);
 });
 
 final stationAvailabilityProvider =
     FutureProvider.family<List<AvailabilityWindow>, String>((ref, stationId) {
-  return ref.watch(stationApiProvider).getAvailability(stationId);
-});
+      return ref.watch(stationApiProvider).getAvailability(stationId);
+    });

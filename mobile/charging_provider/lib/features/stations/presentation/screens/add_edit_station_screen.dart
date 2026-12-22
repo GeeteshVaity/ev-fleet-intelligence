@@ -1,8 +1,10 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import 'station_location_picker_screen.dart';
 
 class StationFormData {
   const StationFormData({
@@ -54,14 +56,14 @@ class AddEditStationScreen extends StatefulWidget {
     required double powerKw,
     required double pricePerKwh,
     required bool isActive,
-  }) onSave;
+  })
+  onSave;
 
   final VoidCallback onCancel;
   final bool isSaving;
 
   @override
-  State<AddEditStationScreen> createState() =>
-      _AddEditStationScreenState();
+  State<AddEditStationScreen> createState() => _AddEditStationScreenState();
 }
 
 class _AddEditStationScreenState extends State<AddEditStationScreen> {
@@ -78,6 +80,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
   late String _accessType;
   late String _connectorType;
   late bool _isActive;
+  bool _isGettingLocation = false;
 
   bool get _isEditing => widget.initialStation != null;
 
@@ -88,10 +91,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
     'FLEET_OPERATOR',
   ];
 
-  static const List<String> _accessTypes = [
-    'PUBLIC',
-    'PRIVATE',
-  ];
+  static const List<String> _accessTypes = ['PUBLIC', 'PRIVATE'];
 
   static const List<String> _connectorTypes = [
     'CCS2',
@@ -106,13 +106,9 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
 
     final station = widget.initialStation;
 
-    _nameController = TextEditingController(
-      text: station?.stationName ?? '',
-    );
+    _nameController = TextEditingController(text: station?.stationName ?? '');
 
-    _addressController = TextEditingController(
-      text: station?.address ?? '',
-    );
+    _addressController = TextEditingController(text: station?.address ?? '');
 
     _latitudeController = TextEditingController(
       text: station?.latitude.toString() ?? '',
@@ -182,6 +178,103 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
     return null;
   }
 
+  LatLng? _coordinatesFromFields() {
+    final latitude = double.tryParse(_latitudeController.text.trim());
+    final longitude = double.tryParse(_longitudeController.text.trim());
+
+    if (latitude == null ||
+        longitude == null ||
+        !latitude.isFinite ||
+        !longitude.isFinite ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180) {
+      return null;
+    }
+
+    return LatLng(latitude, longitude);
+  }
+
+  void _setCoordinates(LatLng location) {
+    setState(() {
+      _latitudeController.text = location.latitude.toStringAsFixed(6);
+      _longitudeController.text = location.longitude.toStringAsFixed(6);
+    });
+  }
+
+  Future<void> _setCurrentLocation() async {
+    if (_isGettingLocation || widget.isSaving) return;
+
+    setState(() {
+      _isGettingLocation = true;
+    });
+
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw Exception('Turn on location services and try again.');
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.denied) {
+        throw Exception('Location permission was denied.');
+      }
+      if (permission == LocationPermission.deniedForever) {
+        throw Exception(
+          'Location permission is disabled. Enable it in app settings.',
+        );
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+
+      if (mounted) {
+        _setCoordinates(LatLng(position.latitude, position.longitude));
+      }
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGettingLocation = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _selectLocationOnMap() async {
+    if (widget.isSaving) return;
+
+    const indiaCenter = LatLng(20.5937, 78.9629);
+    final selected = await Navigator.of(context).push<LatLng>(
+      MaterialPageRoute(
+        builder: (_) => StationLocationPickerScreen(
+          initialCenter: _coordinatesFromFields() ?? indiaCenter,
+          initialSelection: _coordinatesFromFields(),
+        ),
+      ),
+    );
+
+    if (selected != null && mounted) {
+      _setCoordinates(selected);
+    }
+  }
+
   void _handleSave() {
     if (!_formKey.currentState!.validate()) return;
 
@@ -199,11 +292,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
     );
   }
 
-  Widget _sectionHeading(
-    BuildContext context,
-    String number,
-    String title,
-  ) {
+  Widget _sectionHeading(BuildContext context, String number, String title) {
     final theme = Theme.of(context);
 
     return Row(
@@ -238,10 +327,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
   Widget _fieldLabel(BuildContext context, String label) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelLarge,
-      ),
+      child: Text(label, style: Theme.of(context).textTheme.labelLarge),
     );
   }
 
@@ -264,8 +350,8 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
           keyboardType: keyboardType,
           inputFormatters: inputFormatters,
           maxLines: maxLines,
-          textCapitalization: label == 'Station Name' ||
-                  label == 'Physical Address'
+          textCapitalization:
+              label == 'Station Name' || label == 'Physical Address'
               ? TextCapitalization.words
               : TextCapitalization.none,
           decoration: InputDecoration(
@@ -308,14 +394,9 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
     );
   }
 
-  Widget _sectionCard({
-    required Widget child,
-  }) {
+  Widget _sectionCard({required Widget child}) {
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: child,
-      ),
+      child: Padding(padding: const EdgeInsets.all(16), child: child),
     );
   }
 
@@ -330,9 +411,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
           onPressed: widget.onCancel,
           icon: const Icon(Icons.arrow_back_rounded),
         ),
-        title: Text(
-          _isEditing ? 'Edit Station' : 'Add Station',
-        ),
+        title: Text(_isEditing ? 'Edit Station' : 'Add Station'),
       ),
 
       body: SafeArea(
@@ -368,11 +447,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _sectionHeading(
-                        context,
-                        '1',
-                        'Station Identity',
-                      ),
+                      _sectionHeading(context, '1', 'Station Identity'),
 
                       const SizedBox(height: 20),
 
@@ -431,11 +506,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _sectionHeading(
-                        context,
-                        '2',
-                        'Station Location',
-                      ),
+                      _sectionHeading(context, '2', 'Station Location'),
 
                       const SizedBox(height: 20),
 
@@ -460,9 +531,9 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                               hint: 'e.g. 19.0760',
                               keyboardType:
                                   const TextInputType.numberWithOptions(
-                                decimal: true,
-                                signed: true,
-                              ),
+                                    decimal: true,
+                                    signed: true,
+                                  ),
                               inputFormatters: [
                                 FilteringTextInputFormatter.allow(
                                   RegExp(r'^-?\d*\.?\d*'),
@@ -484,9 +555,9 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                               hint: 'e.g. 72.8777',
                               keyboardType:
                                   const TextInputType.numberWithOptions(
-                                decimal: true,
-                                signed: true,
-                              ),
+                                    decimal: true,
+                                    signed: true,
+                                  ),
                               inputFormatters: [
                                 FilteringTextInputFormatter.allow(
                                   RegExp(r'^-?\d*\.?\d*'),
@@ -502,6 +573,35 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: widget.isSaving || _isGettingLocation
+                                ? null
+                                : _setCurrentLocation,
+                            icon: _isGettingLocation
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.my_location_rounded),
+                            label: const Text('Set current location'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: widget.isSaving
+                                ? null
+                                : _selectLocationOnMap,
+                            icon: const Icon(Icons.map_outlined),
+                            label: const Text('Select on map'),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -513,11 +613,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _sectionHeading(
-                        context,
-                        '3',
-                        'Charging Specifications',
-                      ),
+                      _sectionHeading(context, '3', 'Charging Specifications'),
 
                       const SizedBox(height: 20),
 
@@ -546,8 +642,8 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                               icon: Icons.bolt_rounded,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
+                                    decimal: true,
+                                  ),
                               inputFormatters: [
                                 FilteringTextInputFormatter.allow(
                                   RegExp(r'^\d*\.?\d*'),
@@ -569,18 +665,15 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                               icon: Icons.currency_rupee_rounded,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
+                                    decimal: true,
+                                  ),
                               inputFormatters: [
                                 FilteringTextInputFormatter.allow(
                                   RegExp(r'^\d*\.?\d*'),
                                 ),
                               ],
-                              validator: (value) => _validateNumber(
-                                value,
-                                'Price',
-                                minimum: 0,
-                              ),
+                              validator: (value) =>
+                                  _validateNumber(value, 'Price', minimum: 0),
                             ),
                           ),
                         ],
@@ -630,8 +723,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                 SizedBox(
                   height: 52,
                   child: ElevatedButton.icon(
-                    onPressed:
-                        widget.isSaving ? null : _handleSave,
+                    onPressed: widget.isSaving ? null : _handleSave,
                     icon: widget.isSaving
                         ? const SizedBox(
                             height: 19,
@@ -646,8 +738,8 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                       widget.isSaving
                           ? 'Saving...'
                           : _isEditing
-                              ? 'Update Station'
-                              : 'Save Station',
+                          ? 'Update Station'
+                          : 'Save Station',
                     ),
                   ),
                 ),
@@ -655,8 +747,7 @@ class _AddEditStationScreenState extends State<AddEditStationScreen> {
                 const SizedBox(height: 10),
 
                 OutlinedButton(
-                  onPressed:
-                      widget.isSaving ? null : widget.onCancel,
+                  onPressed: widget.isSaving ? null : widget.onCancel,
                   child: const Text('Cancel'),
                 ),
               ],

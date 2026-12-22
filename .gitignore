@@ -11,6 +11,7 @@
 # Local configuration
 application-local.properties
 application-secret.properties
+**/env/development.json
 
 # Generated build files
 **/target/

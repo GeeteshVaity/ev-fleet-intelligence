@@ -63,12 +63,13 @@ class ExploreScreen extends ConsumerWidget {
         ),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
-            onPressed: () {
-              ref.invalidate(userLocationProvider);
-              ref.invalidate(nearbyStationsProvider);
-            },
-            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh location',
+            onPressed: location.isLoading
+                ? null
+                : () => ref
+                      .read(userLocationProvider.notifier)
+                      .fetchCurrentLocation(),
+            icon: const Icon(Icons.my_location_rounded),
           ),
         ],
       ),
@@ -107,43 +108,37 @@ class ExploreScreen extends ConsumerWidget {
                       }).toList(),
                     ),
                   ),
-                  location.when(
-                    data: (value) => value.isFallback
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.warning.withValues(
-                                  alpha: 0.12,
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.location_off_outlined,
-                                    size: 18,
-                                    color: AppColors.warning,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Location is off. Showing chargers near Pune.',
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: location.isLoading
+                        ? null
+                        : () => ref
+                              .read(userLocationProvider.notifier)
+                              .fetchCurrentLocation(),
+                    icon: location.isLoading
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const SizedBox.shrink(),
-                    loading: () => const SizedBox.shrink(),
-                    error: (_, _) => const SizedBox.shrink(),
+                        : const Icon(Icons.my_location_rounded),
+                    label: Text(
+                      location.isLoading
+                          ? 'Getting current location...'
+                          : 'Use current location',
+                    ),
                   ),
+                  if (location.asData?.value case final currentLocation?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Latitude ${currentLocation.latitude.toStringAsFixed(5)}, '
+                        'longitude ${currentLocation.longitude.toStringAsFixed(5)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                 ],
               ),
@@ -153,7 +148,9 @@ class ExploreScreen extends ConsumerWidget {
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => _ErrorView(
                   message: apiErrorMessage(error),
-                  onRetry: () => ref.invalidate(userLocationProvider),
+                  onRetry: () => ref
+                      .read(userLocationProvider.notifier)
+                      .fetchCurrentLocation(),
                 ),
                 data: (userLocation) => stations.when(
                   loading: () =>
@@ -163,6 +160,22 @@ class ExploreScreen extends ConsumerWidget {
                     onRetry: () => ref.invalidate(nearbyStationsProvider),
                   ),
                   data: (items) {
+                    if (userLocation == null) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            'Use your current location to find chargers inside '
+                            'the selected search radius.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+
                     if (items.isEmpty) {
                       return Center(
                         child: Padding(
@@ -198,8 +211,9 @@ class ExploreScreen extends ConsumerWidget {
 
                     return RefreshIndicator(
                       onRefresh: () async {
-                        ref.invalidate(userLocationProvider);
-                        ref.invalidate(nearbyStationsProvider);
+                        await ref
+                            .read(userLocationProvider.notifier)
+                            .fetchCurrentLocation();
                         await ref.read(nearbyStationsProvider.future);
                       },
                       child: ListView.separated(
@@ -222,7 +236,8 @@ class ExploreScreen extends ConsumerWidget {
                           return Card(
                             child: InkWell(
                               borderRadius: BorderRadius.circular(16),
-                              onTap: () => context.push('/stations/${station.id}'),
+                              onTap: () =>
+                                  context.push('/stations/${station.id}'),
                               child: Padding(
                                 padding: const EdgeInsets.all(16),
                                 child: Column(
@@ -235,8 +250,8 @@ class ExploreScreen extends ConsumerWidget {
                                             station.stationName,
                                             style: theme.textTheme.titleSmall
                                                 ?.copyWith(
-                                              fontWeight: FontWeight.bold,
-                                            ),
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                           ),
                                         ),
                                         if (distance != null)
@@ -255,8 +270,8 @@ class ExploreScreen extends ConsumerWidget {
                                               '${distance.toStringAsFixed(1)} km',
                                               style: theme.textTheme.labelSmall
                                                   ?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                              ),
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
                                             ),
                                           ),
                                       ],
@@ -267,8 +282,8 @@ class ExploreScreen extends ConsumerWidget {
                                         station.address!,
                                         style: theme.textTheme.bodySmall
                                             ?.copyWith(
-                                          color: colors.onSurfaceVariant,
-                                        ),
+                                              color: colors.onSurfaceVariant,
+                                            ),
                                       ),
                                     ],
                                     const SizedBox(height: 12),
@@ -363,10 +378,7 @@ class _ErrorView extends StatelessWidget {
             const SizedBox(height: 12),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: onRetry,
-              child: const Text('Retry'),
-            ),
+            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
           ],
         ),
       ),

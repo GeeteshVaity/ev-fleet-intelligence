@@ -5,6 +5,7 @@ import '../../../../core/network/api_error.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/formatters.dart';
 import '../../../stations/data/models/station_model.dart';
+import '../../../stations/presentation/providers/station_providers.dart';
 import '../../../vehicles/presentation/providers/vehicle_providers.dart';
 import '../providers/booking_providers.dart';
 
@@ -79,12 +80,30 @@ class _BookingSheetState extends ConsumerState<BookingSheet> {
       return;
     }
 
+    if (!start.isAfter(DateTime.now())) {
+      _message('Start time must be in the future.');
+      return;
+    }
+
+    final windows =
+        ref
+            .read(stationAvailabilityProvider(widget.station.id))
+            .asData
+            ?.value ??
+        const <AvailabilityWindow>[];
+    if (!windows.any((window) => window.containsBooking(start, end))) {
+      _message('Choose a time range inside an available station window.');
+      return;
+    }
+
     setState(() {
       _submitting = true;
     });
 
     try {
-      await ref.read(bookingApiProvider).createBooking(
+      await ref
+          .read(bookingApiProvider)
+          .createBooking(
             vehicleId: vehicleId,
             stationId: widget.station.id,
             startTime: start,
@@ -117,6 +136,9 @@ class _BookingSheetState extends ConsumerState<BookingSheet> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final vehicles = ref.watch(myVehiclesProvider);
+    final availability = ref.watch(
+      stationAvailabilityProvider(widget.station.id),
+    );
 
     return Padding(
       padding: EdgeInsets.only(
@@ -154,7 +176,10 @@ class _BookingSheetState extends ConsumerState<BookingSheet> {
               error: (error, _) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(apiErrorMessage(error), style: theme.textTheme.bodySmall),
+                  Text(
+                    apiErrorMessage(error),
+                    style: theme.textTheme.bodySmall,
+                  ),
                   TextButton(
                     onPressed: () => ref.invalidate(myVehiclesProvider),
                     child: const Text('Retry'),
@@ -201,6 +226,69 @@ class _BookingSheetState extends ConsumerState<BookingSheet> {
               },
             ),
             const SizedBox(height: 18),
+            Text('Available time windows', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            availability.when(
+              loading: () => const LinearProgressIndicator(),
+              error: (error, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    apiErrorMessage(error),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  TextButton(
+                    onPressed: () => ref.invalidate(
+                      stationAvailabilityProvider(widget.station.id),
+                    ),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+              data: (windows) {
+                final available = windows
+                    .where(
+                      (window) =>
+                          window.status.toUpperCase() == 'AVAILABLE' &&
+                          window.endTime.isAfter(DateTime.now()),
+                    )
+                    .toList();
+
+                if (available.isEmpty) {
+                  return Text(
+                    'This station has no upcoming availability windows.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: available.map((window) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: OutlinedButton(
+                        onPressed: () {
+                          final now = DateTime.now();
+                          setState(() {
+                            _startTime = window.startTime.isAfter(now)
+                                ? window.startTime
+                                : now;
+                            _endTime = window.endTime;
+                          });
+                        },
+                        child: Text(
+                          '${formatDateTime(window.startTime)} – '
+                          '${formatDateTime(window.endTime)}',
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
+            const SizedBox(height: 18),
             Text('Start Time', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
             _DateTimeTile(
@@ -214,7 +302,9 @@ class _BookingSheetState extends ConsumerState<BookingSheet> {
                   setState(() {
                     _startTime = picked;
                     if (_endTime == null ||
-                        _endTime!.isBefore(picked.add(const Duration(hours: 1)))) {
+                        _endTime!.isBefore(
+                          picked.add(const Duration(hours: 1)),
+                        )) {
                       _endTime = picked.add(const Duration(hours: 1));
                     }
                   });
@@ -228,7 +318,8 @@ class _BookingSheetState extends ConsumerState<BookingSheet> {
               value: _endTime,
               hint: 'Select end time',
               onTap: () async {
-                final base = _startTime?.add(const Duration(hours: 1)) ??
+                final base =
+                    _startTime?.add(const Duration(hours: 1)) ??
                     DateTime.now().add(const Duration(hours: 2));
                 final picked = await _pickDateTime(_endTime ?? base);
                 if (picked != null) {

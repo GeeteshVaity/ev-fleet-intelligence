@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:vehicle_user/core/utils/distance.dart';
+import 'package:vehicle_user/features/stations/data/models/station_model.dart';
 import 'package:vehicle_user/features/vehicles/data/models/vehicle_model.dart';
 
 void main() {
@@ -25,5 +26,40 @@ void main() {
     });
 
     expect(vehicle.title, 'Tata Nexon EV');
+  });
+
+  test('availability windows only contain fully covered bookings', () {
+    final window = AvailabilityWindow(
+      id: '1',
+      stationId: '8',
+      startTime: DateTime(2026, 12, 22, 10),
+      endTime: DateTime(2026, 12, 22, 12),
+      status: 'AVAILABLE',
+    );
+
+    expect(
+      window.containsBooking(
+        DateTime(2026, 12, 22, 10, 30),
+        DateTime(2026, 12, 22, 11, 30),
+      ),
+      isTrue,
+    );
+    expect(
+      window.containsBooking(
+        DateTime(2026, 12, 22, 11),
+        DateTime(2026, 12, 22, 12, 30),
+      ),
+      isFalse,
+    );
+    expect(
+      AvailabilityWindow(
+        id: '2',
+        stationId: '8',
+        startTime: window.startTime,
+        endTime: window.endTime,
+        status: 'BOOKED',
+      ).containsBooking(window.startTime, window.endTime),
+      isFalse,
+    );
   });
 }
