@@ -1,230 +1,86 @@
 # EV Fleet Intelligence
 
-Peer-to-peer EV charging: vehicle owners find nearby chargers and book slots;
-household and commercial providers publish chargers and approve requests.
+Peer-to-peer EV charging platform for discovering nearby charging stations, managing availability, and booking charging time through Flutter apps and a Spring Boot API.
 
-A Flutter mobile client (`mobile/`) talks to a Spring Boot API (`backend/`) backed by
-PostgreSQL on Amazon RDS, with Amazon Cognito for authentication and email verification.
+[![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://www.java.com/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.1-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Spring Security](https://img.shields.io/badge/Spring%20Security-JWT-6DB33F?logo=springsecurity&logoColor=white)](https://spring.io/projects/spring-security)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Flyway](https://img.shields.io/badge/Flyway-Migrations-CC0200)](https://flywaydb.org/)
+[![Flutter](https://img.shields.io/badge/Flutter-Mobile-02569B?logo=flutter&logoColor=white)](https://flutter.dev/)
+[![AWS](https://img.shields.io/badge/AWS-Cloud-232F3E?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
+[![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI%2FCD-2088FF?logo=githubactions&logoColor=white)](https://github.com/features/actions)
 
----
+## Architecture and key metrics
 
-## What works today
+The `mobile/charging_provider` and `mobile/vehicle_user` Flutter apps call the Java 21 / Spring Boot REST API in `backend/`. The API uses PostgreSQL, with Amazon Cognito for authentication.
 
-| Area | Status |
+| Area | Implementation |
 |---|---|
-| Cognito sign-up, email verification, sign-in, session restore, sign-out | Implemented |
-| Role-based onboarding (vehicle owner / charger provider) with GPS station location | Implemented |
-| Station discovery with server-side nearby search (radius ≤ 50 km) | Implemented |
-| Availability windows, booking request, provider confirm/reject, seeker cancel | Implemented |
-| Vehicle CRUD | Implemented |
-| Charging sessions (start/complete) | API only — no UI |
-| Station images | Metadata only — S3 uploads return `501` (see audit) |
-| Provider-wide booking list, notifications, chat/contact | Not implemented |
+| API | 38 REST endpoints across 7 controllers |
+| Authentication and authorization | Cognito access-token JWT validation; profile roles and resource ownership enforced by the API |
+| Persistence | 7 JPA entities: users, vehicles, charging stations, availability, bookings, sessions, and station images |
+| Schema | 3 Flyway migrations |
+| Station images | Backend provides an optional presigned S3 PUT URL endpoint for direct-to-S3 uploads and a separate endpoint for image metadata. The mobile apps do not currently integrate this flow; S3 requires bucket and AWS configuration. |
 
-The full severity-ranked list lives in [PROJECT_AUDIT.md](./PROJECT_AUDIT.md).
+Request flow: Flutter app → Spring Security → controller and service → JPA repository → PostgreSQL. Cognito issues access tokens; the API validates them and derives the caller identity from the token.
 
----
+## CI/CD
 
-## Technology stack
+The workflows run on pushes to `main` that change their corresponding project paths, and can also be started manually.
 
-| Layer | Technology |
-|---|---|
-| Mobile | Flutter 3.47, Dart, Riverpod, GoRouter, Material 3, Dio, geolocator, flutter_secure_storage, Amplify Auth |
-| API | Java 21, Spring Boot 4.1.1, Spring Security (OAuth2 resource server), Spring Data JPA, Bean Validation, Flyway, Actuator |
-| Database | PostgreSQL (Amazon RDS in production) |
-| Auth | Amazon Cognito User Pool (email verification, public app client, no secret) |
-| Hosting | Amazon EC2 + systemd behind an ALB; ACM for TLS |
+- **Backend — [`backend-aws.yml`](./.github/workflows/backend-aws.yml):** uses Java 21, runs `mvn clean package` with the test profile, then uploads the built JAR to the configured S3 bucket.
+- **Mobile — [`mobile-flutter.yml`](./.github/workflows/mobile-flutter.yml):** builds both `charging_provider` and `vehicle_user` in a matrix. Each app produces a release APK and AAB; the four artifacts are attached to a GitHub Release.
 
----
+The EC2/ECR deployment procedure is documented in the [AWS runbook](./AWS_DEPLOYMENT_GUIDE.md); it is **not** performed by the active workflows above.
 
-## Repository structure
+## Run locally
 
-```
-ev-fleet-intelligence/
-├── README.md                  ← this file
-├── PROJECT_AUDIT.md           ← audit findings, severities, statuses
-├── AWS_DEPLOYMENT_GUIDE.md    ← EC2, RDS, Cognito, systemd runbook
-├── LOCAL_APP_TESTING.md       ← end-to-end smoke tests
-├── FLUTTER_ANDROID_SETUP.md   ← device/emulator setup
-├── docs/
-│   ├── API.md                 ← every endpoint, statuses, examples
-│   └── ARCHITECTURE.md        ← components, flows, data model, failure modes
-├── backend/
-│   ├── README.md              ← backend setup and operations
-│   ├── pom.xml
-│   └── src/main/java/com/evfleet/backend/
-│       ├── controller/        ← REST endpoints, DTO records, error advice
-│       ├── service/           ← PlatformService (business rules) + thin services
-│       ├── repository/        ← Spring Data JPA interfaces
-│       ├── model/             ← JPA entities
-│       └── security/          ← SecurityConfig, CurrentUser
-└── frontend/
-    ├── README.md              ← Flutter setup, routes, configuration
-    ├── lib/app/app.dart       ← active app: router, providers, screens
-    ├── lib/core/              ← config, network, errors, location, storage
-    ├── lib/features/auth/     ← Cognito auth service + domain
-    ├── lib/features/**        ← legacy feature tree (not wired to the active app)
-    └── test/                  ← unit and widget tests
-```
+### Backend
 
----
-
-## Responsibilities
-
-**Frontend** — present state, collect input, hold the Cognito session, request device
-location, call the API, and render loading/empty/error states honestly. It never decides
-authorization: role and ownership are enforced by the server, and no mock data replaces a
-failed request (`DEMO_MODE` is explicit opt-in).
-
-**Backend** — authenticate every request, derive identity from the JWT `sub`, enforce
-role and ownership, validate input, run the booking rules, and persist to PostgreSQL.
-
----
-
-## Data flow
-
-```
-Flutter screen → Riverpod provider → BackendApiService (Dio)
-      → Authorization: Bearer <Cognito access token>
-      → Spring Security (JWT validation) → Controller → PlatformService
-      → Repository → PostgreSQL (RDS)
-      → JSON → typed models → AsyncValue → widget states
-```
-
-A `401` clears the local session and returns the user to `/login`. A `409` is surfaced as
-an actionable message (for example "Station is already booked").
-
----
-
-## Authentication and onboarding
-
-**New user** — `/register` (name, email, password) → Cognito sends a code →
-`/verify-email` (confirm code, auto sign-in) → `/account-setup` (provider type, connector,
-station location via GPS, or vehicle details) → `POST /api/vehicles|/api/stations` +
-`PUT /api/users/me/onboarding` → `/home` (vehicle owner) or `/provider` (charging provider).
-
-**Returning user** — `/login` → Cognito → `GET /api/auth/me`; a complete profile goes to
-the dashboard, an incomplete one to `/account-setup`.
-
-**Returning session** — the Cognito session is restored on launch and the backend profile
-decides the destination; users never see registration again once onboarding is complete.
-
-`onboardingCompleted` in the database is authoritative: the server refuses to set it
-unless the profile has a role and at least one vehicle or station.
-
----
-
-## AWS overview
-
-| Resource | Purpose |
-|---|---|
-| Cognito User Pool | Sign-up, email verification, access tokens |
-| EC2 + systemd | Runs the Spring Boot jar on port 8080 |
-| RDS PostgreSQL | Application data; Flyway-managed schema |
-| ALB + ACM | HTTPS termination for the API (**required before release**) |
-| S3 | Not configured — station image uploads are not implemented |
-
-Setup, security groups, SSL and the systemd unit are in
-[AWS_DEPLOYMENT_GUIDE.md](./AWS_DEPLOYMENT_GUIDE.md). Cognito values are collected per
-[frontend/README.md](./frontend/README.md#cognito-configuration).
-
----
-
-## Prerequisites
-
-- Java 21 and Maven 3.9+ (or the Maven wrapper in `backend/`)
-- Flutter 3.47+ with the Android SDK (and an emulator or device)
-- PostgreSQL 14+ locally, or an RDS instance
-- An AWS account with a Cognito User Pool and a public app client
-
----
-
-## Quick start
-
-### Backend (Windows PowerShell)
+Requirements: Java 21 and PostgreSQL. Create a local database named `evfleetdb`, then from the repository root run:
 
 ```powershell
-$env:DB_URL      = "jdbc:postgresql://localhost:5432/evfleetdb"
+$env:DB_URL = "jdbc:postgresql://localhost:5432/evfleetdb"
 $env:DB_USERNAME = "postgres"
 $env:DB_PASSWORD = "<local-password>"
-$env:COGNITO_ENABLED    = "true"
+$env:COGNITO_ENABLED = "true"
 $env:COGNITO_ISSUER_URI = "https://cognito-idp.<region>.amazonaws.com/<user-pool-id>"
-Set-Location backend
+Set-Location .\backend
 .\mvnw.cmd spring-boot:run
 ```
 
-Health: `http://localhost:8080/actuator/health`.
+Use a Cognito user pool for authenticated API calls. The backend defaults to Cognito disabled for local development; set `COGNITO_ENABLED=true` and the issuer as shown to validate Cognito tokens. The health endpoint is `http://localhost:8080/actuator/health`.
 
-### Backend (Linux/EC2)
+Run backend tests with `.\mvnw.cmd test` from `backend`.
 
-```bash
-export DB_URL="jdbc:postgresql://<rds-endpoint>:5432/evfleetdb?sslmode=verify-full"
-export DB_USERNAME="<user>" DB_PASSWORD="<secret>"
-export COGNITO_ENABLED=true
-export COGNITO_ISSUER_URI="https://cognito-idp.<region>.amazonaws.com/<user-pool-id>"
-export FRONTEND_ORIGIN="https://<frontend-origin>"
-java -jar backend/target/backend-0.0.1-SNAPSHOT.jar
-```
+### Mobile
 
-### Frontend
+Requirements: Flutter SDK and Android SDK. Choose either app directory and fetch its dependencies:
 
 ```powershell
-Set-Location frontend
+Set-Location .\mobile\charging_provider
+# Or: Set-Location .\mobile\vehicle_user
 flutter pub get
-flutter run `
-  --dart-define=API_BASE_URL=https://<api-host> `
-  --dart-define=AWS_REGION=<region> `
-  --dart-define=COGNITO_USER_POOL_ID=<pool-id> `
-  --dart-define=COGNITO_APP_CLIENT_ID=<app-client-id>
 ```
 
-`--dart-define=DEMO_MODE=true` loads the in-memory sample dataset; without it, a failed
-request is always shown as an error.
-
----
-
-## Testing
+For an Android emulator, start the app with the local API address and your Cognito app configuration:
 
 ```powershell
-# Backend: 39 unit/integration tests (H2 in PostgreSQL mode)
-Set-Location backend
-.\mvnw.cmd test
-
-# Frontend: static analysis + widget tests
-Set-Location ../frontend
-flutter analyze
-flutter test
+flutter run `
+  --dart-define="API_BASE_URL=http://10.0.2.2:8080" `
+  --dart-define="AWS_REGION=<region>" `
+  --dart-define="COGNITO_USER_POOL_ID=<user-pool-id>" `
+  --dart-define="COGNITO_APP_CLIENT_ID=<app-client-id>"
 ```
 
-Manual end-to-end checks (real Cognito user, device GPS, booking conflict) are described in
-[LOCAL_APP_TESTING.md](./LOCAL_APP_TESTING.md). Anything requiring AWS, a device or live
-credentials is listed as pending in the audit rather than claimed as passing.
+For a physical device, replace `10.0.2.2` with the development machine's LAN IP. Run `flutter analyze` and `flutter test` from the selected app directory.
 
----
+## Project documentation
 
-## Troubleshooting
-
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| Every API call returns `403` | `COGNITO_ENABLED` not set to `true` | Set it and restart (fail-safe by design) |
-| `401` with a valid-looking token | ID token used instead of access token, wrong issuer, or expired session | Re-sign in; confirm `COGNITO_ISSUER_URI` matches the pool |
-| Backend starts but cannot reach the database | `DB_URL`/`SPRING_DATASOURCE_URL` unset → defaults to `localhost:5432` | Set the variable; check the RDS security group |
-| Startup fails with a Flyway "non-empty schema" error | Old schema without history table | `spring.flyway.baseline-on-migrate` is now enabled by default; confirm V1 matches |
-| Hibernate `validate` fails in prod | Schema drift from `ddl-auto=update` | Compare with V1, migrate, then validate |
-| `403 Assign a profile role…` | Legacy profile with `role = NULL` | Sign in once (auto-assign) or run the backfill SQL in the audit |
-| Setup keeps reappearing after restart | `onboardingCompleted` is false server-side | Finish setup; the flag is read from `GET /api/auth/me` |
-| Nearby search returns nothing | No active station in radius, or denied location permission | Widen the radius, check the device permission |
-| Browser/client blocked by CORS | `FRONTEND_ORIGIN` mismatch | Set the exact origin, no wildcard |
-| `501` from `images/upload-url` | S3 uploads are not configured | Expected; see the audit (TASK-13) |
-
----
-
-## Documentation
-
-- [PROJECT_AUDIT.md](./PROJECT_AUDIT.md) — findings, severities, task list, statuses
-- [docs/API.md](./docs/API.md) — endpoint reference with examples
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — components, flows, data model, failure modes
-- [backend/README.md](./backend/README.md) — API setup and operations
-- [frontend/README.md](./frontend/README.md) — Flutter setup, routes, configuration
-- [AWS_DEPLOYMENT_GUIDE.md](./AWS_DEPLOYMENT_GUIDE.md) — infrastructure runbook
-- [LOCAL_APP_TESTING.md](./LOCAL_APP_TESTING.md) — end-to-end smoke tests
+- [API reference](./docs/API.md)
+- [Architecture details](./docs/ARCHITECTURE.md)
+- [Backend setup and operations](./backend/README.md)
+- [Flutter and Android setup](./FLUTTER_ANDROID_SETUP.md)
+- [AWS deployment runbook](./AWS_DEPLOYMENT_GUIDE.md)
+- [Project audit](./PROJECT_AUDIT.md)
